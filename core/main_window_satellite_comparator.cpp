@@ -5689,10 +5689,15 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
     ProgressInformator progress_info(this,
                                      msg::kCalculateSen2Cor_vs_CATI_metrics);
     QString full_report;
-    full_report.reserve(
-        50000);  // Резервируем память заранее во избежание фрагментации
+    full_report.reserve(50000);
     QTextStream report_stream(&full_report);
     report_stream << "=== SATELLITE COMPARATOR REPORT ===\n\n";
+
+    QJsonObject json_root;
+    json_root["width"] = width;
+    json_root["height"] = height;
+    json_root["total_pixels"] = static_cast<qint64>(total_pixels);
+    QJsonArray json_variants_array;
 
     // Матрица фильтрации: добавили Dark area pixels 6-й строкой и 5-м столбцом
     bool variants[6][5] = {
@@ -5709,7 +5714,7 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
         quint32 not_vegetation_counter = 0;
         quint32 water_counter = 0;
         quint32 unclassified_counter = 0;
-        quint32 dark_area_counter = 0;  // Наш новый счетчик
+        quint32 dark_area_counter = 0;
         quint32 general_counter = 0;
         quint32 skipped_counter = 0;
 
@@ -5809,8 +5814,6 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
             }
         }
         std::cerr << std::endl;
-        // ... Продолжение цикла по var (вставлять сразу после std::cerr <<
-        // std::endl;)
 
         QString processing_variant;
         if (var == 0) processing_variant = "General";
@@ -5818,8 +5821,7 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
         if (var == 2) processing_variant = "Not vegetated";
         if (var == 3) processing_variant = "Water";
         if (var == 4) processing_variant = "Unclassified";
-        if (var == 5)
-            processing_variant = "Dark area pixels";  // Имя нового варианта
+        if (var == 5) processing_variant = "Dark area pixels";
 
         const qint64 total_elapsed_ms = timer.elapsed();
 
@@ -5833,13 +5835,18 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
             report_stream << line << "\n";
         };
 
+        QJsonObject json_variant;
+        json_variant["variant"] = processing_variant;
+        json_variant["execution_time_ms"] = total_elapsed_ms;
+        json_variant["processed_pixels"] = static_cast<qint64>(general_counter);
+
         logAndAppend(
             "\n================================================================"
-            "========");
+            "======================");
         logAndAppend("  VARIANT SUMMARY: " + processing_variant.toUpper());
         logAndAppend(
             "=================================================================="
-            "======");
+            "====================");
         logAndAppend(QString("  Execution Time : %1 ms (%2 sec)")
                          .arg(total_elapsed_ms)
                          .arg(total_elapsed_ms / 1000.0, 0, 'f', 2));
@@ -5848,9 +5855,10 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
                          .arg(total_pixels));
         logAndAppend(
             "------------------------------------------------------------------"
-            "------");
+            "--------------------");
         logAndAppend("  Pixel Distribution Breakdown:");
 
+        QJsonObject json_distribution;
         bool is_veg_target = variants[var][0];
         bool is_not_veg_target = variants[var][1];
         bool is_water_target = variants[var][2];
@@ -5858,72 +5866,101 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
         bool is_dark_area_target = variants[var][4];
 
         if (is_veg_target && vegetation_counter > 0) {
-            logAndAppend(
-                QString("    Vegetation     : %1 (%2%)")
-                    .arg(vegetation_counter)
-                    .arg((vegetation_counter / general_d) * 100.0, 0, 'f', 2));
+            double pct = (vegetation_counter / general_d) * 100.0;
+            logAndAppend(QString("    Vegetation     : %1 (%2%)")
+                             .arg(vegetation_counter)
+                             .arg(pct, 0, 'f', 2));
+            json_distribution["vegetation"] =
+                QJsonObject{{"count", static_cast<qint64>(vegetation_counter)},
+                            {"percentage", pct}};
         }
         if (is_not_veg_target && not_vegetation_counter > 0) {
+            double pct = (not_vegetation_counter / general_d) * 100.0;
             logAndAppend(QString("    Not Vegetation: %1 (%2%)")
                              .arg(not_vegetation_counter)
-                             .arg((not_vegetation_counter / general_d) * 100.0,
-                                  0, 'f', 2));
+                             .arg(pct, 0, 'f', 2));
+            json_distribution["not_vegetation"] = QJsonObject{
+                {"count", static_cast<qint64>(not_vegetation_counter)},
+                {"percentage", pct}};
         }
         if (is_water_target && water_counter > 0) {
-            logAndAppend(
-                QString("    Water          : %1 (%2%)")
-                    .arg(water_counter)
-                    .arg((water_counter / general_d) * 100.0, 0, 'f', 2));
+            double pct = (water_counter / general_d) * 100.0;
+            logAndAppend(QString("    Water          : %1 (%2%)")
+                             .arg(water_counter)
+                             .arg(pct, 0, 'f', 2));
+            json_distribution["water"] =
+                QJsonObject{{"count", static_cast<qint64>(water_counter)},
+                            {"percentage", pct}};
         }
         if (is_unclassified_target && unclassified_counter > 0) {
+            double pct = (unclassified_counter / general_d) * 100.0;
             logAndAppend(QString("    Unclassified   : %1 (%2%)")
                              .arg(unclassified_counter)
-                             .arg((unclassified_counter / general_d) * 100.0, 0,
-                                  'f', 2));
+                             .arg(pct, 0, 'f', 2));
+            json_distribution["unclassified"] = QJsonObject{
+                {"count", static_cast<qint64>(unclassified_counter)},
+                {"percentage", pct}};
         }
         if (is_dark_area_target && dark_area_counter > 0) {
-            logAndAppend(
-                QString("    Dark area pixels: %1 (%2%)")
-                    .arg(dark_area_counter)
-                    .arg((dark_area_counter / general_d) * 100.0, 0, 'f', 2));
+            double pct = (dark_area_counter / general_d) * 100.0;
+            logAndAppend(QString("    Dark area pixels: %1 (%2%)")
+                             .arg(dark_area_counter)
+                             .arg(pct, 0, 'f', 2));
+            json_distribution["dark_area_pixels"] =
+                QJsonObject{{"count", static_cast<qint64>(dark_area_counter)},
+                            {"percentage", pct}};
         }
 
         if (var == 0 && skipped_counter > 0) {
-            logAndAppend(
-                QString("    Skipped        : %1 (%2% of total image)")
-                    .arg(skipped_counter)
-                    .arg((skipped_counter / total_d) * 100.0, 0, 'f', 2));
+            double pct = (skipped_counter / total_d) * 100.0;
+            logAndAppend(QString("    Skipped        : %1 (%2% of total image)")
+                             .arg(skipped_counter)
+                             .arg(pct, 0, 'f', 2));
+            json_distribution["skipped"] =
+                QJsonObject{{"count", static_cast<qint64>(skipped_counter)},
+                            {"percentage_of_total", pct}};
         }
+        json_variant["pixel_distribution"] = json_distribution;
 
         if (general_counter == 0) {
             logAndAppend(
                 "  Warning: No pixels were processed for metrics calculation.");
             logAndAppend(
                 "=============================================================="
-                "==========\n");
+                "========================\n");
+            json_variant["channels"] = QJsonArray();
+            json_variants_array.append(json_variant);
             continue;
         }
 
         logAndAppend(
             "------------------------------------------------------------------"
-            "------");
+            "--------------------");
         logAndAppend("  Accuracy Metrics per Channel:");
-        logAndAppend(QString("%1 | %2 | %3 | %4 | %5 | %6")
+        logAndAppend(QString("%1 | %2 | %3 | %4 | %5 | %6 | %7")
                          .arg("Channel", -10)
                          .arg("RMSE", -10)
+                         .arg("NRMSE (%)", -11)
                          .arg("MAE", -10)
                          .arg("SMAPE (%)", -11)
                          .arg("R2 Score", -11)
                          .arg("Bias", -10));
         logAndAppend(
-            "-----------+------------+------------+-------------+-------------+"
-            "----------");
+            "-----------+------------+-------------+------------+-------------+"
+            "-------------+----------");
 
         const double prefix = 1.0 / general_counter;
         const double n = static_cast<double>(general_counter);
+        QJsonArray json_channels_array;
 
         for (int i = 0; i < 10; ++i) {
             const double rmse = std::sqrt(prefix * general_RMSEs[i]);
+
+            const double mean_actual = sum_X[i] * prefix;
+            const double nrmse = (std::abs(mean_actual) > 1e-9)
+                                     ? ((rmse / mean_actual) * 100.0)
+                                     : 0.0;
+
             const double mae = prefix * general_MAEs[i];
             const double smape = (prefix * general_SMAPEs[i]) * 100.0;
             const double bias = prefix * general_Biases[i];
@@ -5935,21 +5972,42 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
                     ? (1.0 - (general_RMSEs[i] / total_sum_squares))
                     : 0.0;
 
-            logAndAppend(QString("Ch %1 | %2 | %3 | %4 | %5 | %6")
+            logAndAppend(QString("Ch %1 | %2 | %3 | %4 | %5 | %6 | %7")
                              .arg(QString("#%1").arg(i + 1), -8)
                              .arg(rmse, -10, 'f', 5)
+                             .arg(nrmse, -11, 'f', 3)
                              .arg(mae, -10, 'f', 5)
                              .arg(smape, -11, 'f', 3)
                              .arg(r2_value, -11, 'f', 4)
                              .arg(bias, -10, 'f', 5));
+
+            QJsonObject json_channel;
+            json_channel["channel"] = i + 1;
+            json_channel["rmse"] = rmse;
+            json_channel["nrmse_percent"] = nrmse;
+            json_channel["mae"] = mae;
+            json_channel["smape_percent"] = smape;
+            json_channel["r2_score"] = r2_value;
+            json_channel["bias"] = bias;
+            json_channels_array.append(json_channel);
         }
+
+        json_variant["channels"] = json_channels_array;
+        json_variants_array.append(json_variant);
+
         logAndAppend(
             "=================================================================="
-            "======\n");
+            "====================\n");
     }  // Конец цикла по var
 
     report_stream.flush();
     su::openInNotepad(full_report);
+
+    json_root["variants"] = json_variants_array;
+    QJsonDocument json_doc(json_root);
+    QString json_report =
+        QString::fromUtf8(json_doc.toJson(QJsonDocument::Indented));
+    su::openInNotepad(json_report);
 }
 
 void MainWindowSatelliteComparator::basePixelAnalyzer() {
