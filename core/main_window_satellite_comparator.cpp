@@ -655,6 +655,8 @@ MainWindowSatelliteComparator::MainWindowSatelliteComparator(
     connect(static_cast<LayerRoiList *>(m_layer_roi_list),
             &LayerRoiList::classifyRoiByIndexes, this,
             &MainWindowSatelliteComparator::classify_roi_by_indexes);
+    connect(&m_ac, &AtmCorrectionMainWindow::findBasePixelBySpeyaTOA, this,
+            &MainWindowSatelliteComparator::choosePointBySpeyaTOA);
     loadViewStates();
     if (idContext != -1) {
         QTimer::singleShot(1000, this, [=]() {
@@ -7579,4 +7581,41 @@ bool MainWindowSatelliteComparator::savePolygonToShapefile(
         dataSource);  // В GDAL 1.x используется вместо GDALClose
 
     return true;
+}
+
+void MainWindowSatelliteComparator::choosePointBySpeyaTOA(
+    const QVector<double> &speyaTOA) {
+    qDebug() << "speyaTOA" << speyaTOA;
+    if (m_sentinel_data.empty()) {
+        uts::showNoDataAvailable();
+        return;
+    }
+    double bestResultEuclid = std::numeric_limits<double>::max();
+    double bestResultAngle = std::numeric_limits<double>::max();
+    int bestX = -1;
+    int bestY = -1;
+    int width = m_satellite_image.width();
+    int height = m_satellite_image.height();
+    for (int i = 0; i < height; ++i) {
+        for (int j = 0; j < width; ++j) {
+            auto speya = getSentinelSpeyaValues(j, i);
+            speya.resize(10);
+            // double result = euclideanDistance(speya, speyaTOA);
+            double result2 = calculateSpectralAngle(speya, speyaTOA);
+            if (std::isnan(result2)) continue;
+            if (result2 < bestResultAngle) {
+                // bestResultEuclid = result;
+                bestResultAngle = result2;
+                bestX = j;
+                bestY = i;
+            }
+        }
+    }
+    qDebug() << "best result" << bestResultEuclid << "  " << bestX << " "
+             << bestY;
+    if (bestX == -1) {
+        uts::showOperationFailed();
+        return;
+    }
+    samplePointOnSceneChangedEvent(QPointF(bestX, bestY));
 }

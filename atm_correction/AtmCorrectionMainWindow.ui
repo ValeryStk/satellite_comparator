@@ -430,6 +430,7 @@
     <addaction name="action_Sen2Cor"/>
     <addaction name="action_Sen2Cor_CATI"/>
     <addaction name="action_find_base_pixels"/>
+    <addaction name="action_find_best_pixel_by_speyaTOA"/>
    </widget>
    <widget class="QMenu" name="menu_2">
     <property name="title">
@@ -481,6 +482,11 @@
   <action name="action_save_as_GeoTiff_with_CATI">
    <property name="text">
     <string>Сохранить как GeoTiff с коррекцией CATI</string>
+   </property>
+  </action>
+  <action name="action_find_best_pixel_by_speyaTOA">
+   <property name="text">
+    <string>Найти базовый пиксель по (СПЭЯ TOA)</string>
    </property>
   </action>
  </widget>

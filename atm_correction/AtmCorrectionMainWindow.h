@@ -51,6 +51,7 @@ private:
     QCustomPlot_pro* atm_params_plot;
     QVector<double> m_central_waves;
     QVector<double> base_pixel_speya_values;
+    QVector<double> etalon_speyaTOA;
     QString base_pixel_speya_valuesStr;
     result_values m_atm_cor_result;
     QMap<QString, QPoint> cellMap;
@@ -74,6 +75,7 @@ signals:
     void responseForSavingCATItoGeoTiff(QPrivateSignal);
     void calculateStatisticSen2Cor_CATI();
     void findBasePixels();
+    void findBasePixelBySpeyaTOA(const QVector<double>& speyaTOA);
 };
 
 #endif  // ATMCORRECTIONMAINWINDOW_H

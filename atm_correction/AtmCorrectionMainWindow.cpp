@@ -21,6 +21,8 @@ calculation_solver *cs;
 AtmCorrectionMainWindow::AtmCorrectionMainWindow(QWidget *parent)
     : QMainWindow(parent), ui(new Ui::AtmCorrectionMainWindow) {
     ui->setupUi(this);
+    etalon_speyaTOA = {48.6102, 37.0505, 24.9822, 13.9631, 14.0089,
+                       10.4375, 9.36642, 7.29217, 6.55594, 2.11542};
     fitting_plot = nullptr;
     m_central_waves.resize(SENTINEL_BANDS_NUMBER);
     atm_params_plot = ui->widget_atm_params;
@@ -315,6 +317,8 @@ AtmCorrectionMainWindow::AtmCorrectionMainWindow(QWidget *parent)
     connect(
         ui->action_save_as_GeoTiff_with_CATI, &QAction::triggered,
         [this]() { emit responseForSavingCATItoGeoTiff(QPrivateSignal()); });
+    connect(ui->action_find_best_pixel_by_speyaTOA, &QAction::triggered,
+            [this]() { emit findBasePixelBySpeyaTOA(etalon_speyaTOA); });
 }
 
 AtmCorrectionMainWindow::~AtmCorrectionMainWindow() { delete ui; }

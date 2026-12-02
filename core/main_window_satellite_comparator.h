@@ -253,6 +253,8 @@ private slots:
     bool savePolygonToShapefile(const QPolygonF &qtPolygon,
                                 const QString &filePath, int epsgCode = 4326);
 
+    void choosePointBySpeyaTOA(const QVector<double> &speyaTOA);
+
 private:
     //! \brief Указатель на графический интерфейс пользователя главного окна
     //! программы
