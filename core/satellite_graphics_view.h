@@ -51,6 +51,7 @@ private slots:
     void changeRoiColor(const QString& roi_id, const QColor& new_color);
     void setRoiSelectEffect(const QString& roi_id);
     void addPolygon(QVector<QPoint> points);
+    void addPolygonWithName(QVector<QPoint> points, const QString& name = "");
 };
 
 #endif  // SATELLITE_GRAPHICS_VIEW_H

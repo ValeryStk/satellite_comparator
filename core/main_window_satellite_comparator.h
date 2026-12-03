@@ -27,6 +27,11 @@ class MainWindowSatelliteComparator;
 }
 QT_END_NAMESPACE
 
+struct ShapePolygon {
+    QString name;  // Атрибут (имя полигона из .dbf)
+    QVector<QPoint> pixels;  // Контур в пиксельных координатах снимка
+};
+
 // Результат расчета градиентной маски для ROI.
 struct GradientMaskResult {
     int xSize = 0;
@@ -60,6 +65,8 @@ public:
 
 signals:
     void setROIpolygonFromRoute(QVector<QPoint> route);
+    void setROIpolygonsFromRouteWithName(QVector<QPoint> route,
+                                         const QString name);
 
 private slots:
 
@@ -579,7 +586,7 @@ private:
     void restartApplication(const QString path, int id);
     void handleRestartedApplication(const QString path, const int id);
     void openSentinelTOA(QString headerName);
-    QVector<QPoint> loadShapeFile();
+    QVector<ShapePolygon> loadShapeFile();
 
     bool m_mouse_tracking_enabled = true;
     QShortcut *m_toggle_mouse_tracking_shortcut;

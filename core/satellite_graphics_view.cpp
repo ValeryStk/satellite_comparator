@@ -74,9 +74,23 @@ void SatelliteGraphicsView::addPolygon(QVector<QPoint> points) {
     new_polygon->setZValue(getMaxZValue(scene()));
     scene()->addItem(new_polygon);
 
-    auto stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd/hh:mm:ss");
+    QString stamp;
+    stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd/hh:mm:ss");
+
     m_roi_polygons.insert(stamp, new_polygon);
     emit roiPolygonAdded(stamp);
+}
+
+void SatelliteGraphicsView::addPolygonWithName(QVector<QPoint> points,
+                                               const QString &name) {
+    auto new_polygon = new QGraphicsPolygonItem(QPolygonF(points));
+
+    new_polygon->setBrush(QBrush(Qt::yellow, Qt::SolidPattern));
+    new_polygon->setZValue(getMaxZValue(scene()));
+    scene()->addItem(new_polygon);
+
+    m_roi_polygons.insert(name, new_polygon);
+    emit roiPolygonAdded(name);
 }
 
 void SatelliteGraphicsView::setIsSignal(bool value) { isSignal = value; }

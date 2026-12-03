@@ -628,6 +628,11 @@ MainWindowSatelliteComparator::MainWindowSatelliteComparator(
     connect(this, SIGNAL(setROIpolygonFromRoute(QVector<QPoint>)),
             ui->graphicsView_satellite_image,
             SLOT(addPolygon(QVector<QPoint>)));
+    connect(
+        this,
+        SIGNAL(setROIpolygonsFromRouteWithName(QVector<QPoint>, const QString)),
+        ui->graphicsView_satellite_image,
+        SLOT(addPolygonWithName(QVector<QPoint>, const QString)));
 
     connect(ui->widget_image_saturation_light_corrector,
             SIGNAL(slidersWereChanged()), SLOT(updateImage()));
@@ -7623,71 +7628,67 @@ void MainWindowSatelliteComparator::choosePointBySpeyaTOA(
 }
 
 void MainWindowSatelliteComparator::openShapeFile() {
-    auto pixels = loadShapeFile();
-    if (pixels.empty()) {
+    auto shapes = loadShapeFile();
+    if (shapes.empty()) {
         uts::showOperationFailed();
         return;
     }
-    // Если удалось распарсить точки, отправляем сигнал
-    if (pixels.size() > 2) {
-        emit setROIpolygonFromRoute(pixels);
-    } else {
-        uts::showWarnigMessage("Координаты некорректны.",
-                               "Проверьте правильность заданных координат.");
+
+    for (int i = 0; i < shapes.size(); ++i) {
+        qDebug() << shapes[i].name;
+        emit setROIpolygonsFromRouteWithName(shapes[i].pixels, shapes[i].name);
     }
 }
 
-QVector<QPoint> MainWindowSatelliteComparator::loadShapeFile() {
-    QVector<QPoint> pixels;
+QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile() {
+    QVector<ShapePolygon> resultPolygons;
 
-    // 1. Открываем диалог выбора Shapefile (привязываем к текущему окну this)
+    // 1. Открываем диалог выбора Shapefile
     QString shpPath =
         QFileDialog::getOpenFileName(this, tr("Выберите Shapefile"), QString(),
                                      tr("Shapefiles (*.shp);;All Files (*)"));
 
     if (shpPath.isEmpty()) {
-        return pixels;
+        return resultPolygons;
     }
 
-    // Проверяем, что геопривязка снимка загружена
+    // Проверяем, что геопривязка снимка инициализирована
     if (m_geo.resX == 0.0 || m_geo.resY == 0.0) {
         qWarning() << "Геопривязка снимка (m_geo) не инициализирована";
-        return pixels;
+        return resultPolygons;
     }
 
     // Регистрируем драйверы OGR (для GDAL 1.x)
     OGRRegisterAll();
 
-    // 2. Собираем стандартный массив GeoTransform из полей m_geo
+    // 2. Собираем массив GeoTransform из полей m_geo и считаем обратную матрицу
     double geoTransform[6] = {m_geo.ulX, m_geo.resX,    m_geo.rotateX,
                               m_geo.ulY, m_geo.rotateY, m_geo.resY};
 
-    // Вычисляем обратную матрицу для перевода (GeoX, GeoY) -> (PixelX, PixelY)
     double invGeoTransform[6];
     if (!GDALInvGeoTransform(geoTransform, invGeoTransform)) {
         qWarning()
             << "Ошибка вычисления обратной матрицы GeoTransform из m_geo";
-        return pixels;
+        return resultPolygons;
     }
 
-    // 3. Формируем систему координат снимка (WGS 84 / UTM) из m_geo
+    // 3. Формируем целевую систему координат снимка (WGS 84 / UTM) из m_geo
     OGRSpatialReference dstSRS;
     dstSRS.SetWellKnownGeogCS("WGS84");
     dstSRS.SetUTM(static_cast<int>(m_geo.utmZone), m_geo.isNorth ? 1 : 0);
 
-    // 4. Открываем Shapefile через API GDAL/OGR 1.x
+    // 4. Открываем Shapefile (API GDAL/OGR 1.x)
     OGRDataSource *poDS =
         OGRSFDriverRegistrar::Open(shpPath.toUtf8().constData(), FALSE);
-
     if (poDS == nullptr) {
         qWarning() << "Ошибка открытия Shapefile:" << shpPath;
-        return pixels;
+        return resultPolygons;
     }
 
     OGRLayer *poLayer = poDS->GetLayer(0);
     if (poLayer == nullptr) {
         OGRDataSource::DestroyDataSource(poDS);
-        return pixels;
+        return resultPolygons;
     }
 
     // 5. Настраиваем перепроецирование (если CRS в Shapefile отличается от UTM
@@ -7704,75 +7705,98 @@ QVector<QPoint> MainWindowSatelliteComparator::loadShapeFile() {
         }
     }
 
-    // 6. Читаем первый полигон и переводим вершины в пиксели
+    // Ищем индекс атрибутивного поля "name" (или "zone") в таблице .dbf
+    OGRFeatureDefn *poFDefn = poLayer->GetLayerDefn();
+    int nameFieldIdx = poFDefn->GetFieldIndex("name");
+    if (nameFieldIdx == -1) {
+        nameFieldIdx = poFDefn->GetFieldIndex("zone");
+    }
+
+    // 6. Читаем все полигоны слоя
     poLayer->ResetReading();
     OGRFeature *poFeature = nullptr;
+    int fallbackIndex = 1;
 
     while ((poFeature = poLayer->GetNextFeature()) != nullptr) {
-        OGRGeometry *poGeometry = poFeature->GetGeometryRef();
+        // Извлекаем имя объекта из таблицы атрибутов (если поля нет —
+        // генерируем Polygon_N)
+        QString featureName;
+        if (nameFieldIdx != -1 && poFeature->IsFieldSet(nameFieldIdx)) {
+            featureName =
+                QString::fromUtf8(poFeature->GetFieldAsString(nameFieldIdx));
+        } else {
+            featureName = QString("Polygon_%1").arg(fallbackIndex);
+        }
+        ++fallbackIndex;
 
+        OGRGeometry *poGeometry = poFeature->GetGeometryRef();
         if (poGeometry != nullptr) {
-            // Перепроецируем полигон в систему координат растра, если проекции
-            // разные
-            if (poCT != nullptr) {
-                if (poGeometry->transform(poCT) != OGRERR_NONE) {
-                    qWarning() << "Ошибка перепроецирования геометрии полигона";
-                    OGRFeature::DestroyFeature(poFeature);
-                    break;
-                }
+            if (poCT != nullptr && poGeometry->transform(poCT) != OGRERR_NONE) {
+                qWarning() << "Ошибка перепроецирования объекта:"
+                           << featureName;
+                OGRFeature::DestroyFeature(poFeature);
+                continue;
             }
+
+            // Вспомогательная лямбда для конвертации одного OGRPolygon в
+            // пиксели
+            auto appendPolygonRing = [&](OGRPolygon *poly,
+                                         const QString &polyName) {
+                if (poly == nullptr) return;
+                OGRLinearRing *poRing = poly->getExteriorRing();
+                if (poRing == nullptr) return;
+
+                ShapePolygon item;
+                item.name = polyName;
+
+                int numPoints = poRing->getNumPoints();
+                item.pixels.reserve(numPoints);
+
+                for (int i = 0; i < numPoints; ++i) {
+                    double dPx = 0.0, dPy = 0.0;
+                    GDALApplyGeoTransform(invGeoTransform, poRing->getX(i),
+                                          poRing->getY(i), &dPx, &dPy);
+
+                    int px = static_cast<int>(std::floor(dPx));
+                    int py = static_cast<int>(std::floor(dPy));
+                    item.pixels.append(QPoint(px, py));
+                }
+
+                if (!item.pixels.isEmpty()) {
+                    resultPolygons.append(item);
+                }
+            };
 
             OGRwkbGeometryType geomType =
                 wkbFlatten(poGeometry->getGeometryType());
-            OGRPolygon *poPolygon = nullptr;
 
             if (geomType == wkbPolygon) {
-                poPolygon = static_cast<OGRPolygon *>(poGeometry);
+                appendPolygonRing(static_cast<OGRPolygon *>(poGeometry),
+                                  featureName);
             } else if (geomType == wkbMultiPolygon) {
                 OGRMultiPolygon *poMulti =
                     static_cast<OGRMultiPolygon *>(poGeometry);
-                if (poMulti->getNumGeometries() > 0) {
-                    poPolygon =
-                        static_cast<OGRPolygon *>(poMulti->getGeometryRef(0));
+                int numGeoms = poMulti->getNumGeometries();
+                for (int j = 0; j < numGeoms; ++j) {
+                    QString partName =
+                        (numGeoms > 1)
+                            ? QString("%1_%2").arg(featureName).arg(j + 1)
+                            : featureName;
+                    appendPolygonRing(
+                        static_cast<OGRPolygon *>(poMulti->getGeometryRef(j)),
+                        partName);
                 }
             }
-
-            if (poPolygon != nullptr) {
-                OGRLinearRing *poRing = poPolygon->getExteriorRing();
-                if (poRing != nullptr) {
-                    int numPoints = poRing->getNumPoints();
-                    pixels.reserve(numPoints);
-
-                    qDebug() << "Polygon pixels..........." << numPoints;
-
-                    for (int i = 0; i < numPoints; ++i) {
-                        double geoX = poRing->getX(i);
-                        double geoY = poRing->getY(i);
-
-                        double dPx = 0.0, dPy = 0.0;
-                        GDALApplyGeoTransform(invGeoTransform, geoX, geoY, &dPx,
-                                              &dPy);
-
-                        int px = static_cast<int>(std::floor(dPx));
-                        int py = static_cast<int>(std::floor(dPy));
-
-                        pixels.append(QPoint(px, py));
-                    }
-                }
-                OGRFeature::DestroyFeature(poFeature);
-                break;  // Берем только первый полигон
-            }
-        } else {
-            qDebug() << "No polygons in the shape file";
         }
+
         OGRFeature::DestroyFeature(poFeature);
     }
 
-    // 7. Освобождаем память (по стандарту OGR 1.x)
+    // 7. Освобождаем память
     if (poCT != nullptr) {
         OCTDestroyCoordinateTransformation(poCT);
     }
     OGRDataSource::DestroyDataSource(poDS);
 
-    return pixels;
+    return resultPolygons;
 }
