@@ -188,6 +188,7 @@
     <addaction name="action_copy_pixel_Speya"/>
     <addaction name="action_copy_pixel_Ksy"/>
     <addaction name="action_add_ROI_from_clippboard"/>
+    <addaction name="action_load_ROI_from_shape"/>
    </widget>
    <addaction name="menu"/>
    <addaction name="menu_3"/>
@@ -334,6 +335,11 @@
   <action name="action_save_Sentinel_as_20_geotiff">
    <property name="text">
     <string>Сохранить данные Sentinel как 20 м geotiff</string>
+   </property>
+  </action>
+  <action name="action_load_ROI_from_shape">
+   <property name="text">
+    <string>Загрузка ROI из shape файла</string>
    </property>
   </action>
  </widget>

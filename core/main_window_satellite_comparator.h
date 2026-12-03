@@ -254,6 +254,7 @@ private slots:
                                 const QString &filePath, int epsgCode = 4326);
 
     void choosePointBySpeyaTOA(const QVector<double> &speyaTOA);
+    void openShapeFile();
 
 private:
     //! \brief Указатель на графический интерфейс пользователя главного окна
@@ -578,6 +579,7 @@ private:
     void restartApplication(const QString path, int id);
     void handleRestartedApplication(const QString path, const int id);
     void openSentinelTOA(QString headerName);
+    QVector<QPoint> loadShapeFile();
 
     bool m_mouse_tracking_enabled = true;
     QShortcut *m_toggle_mouse_tracking_shortcut;

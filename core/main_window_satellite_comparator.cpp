@@ -3711,6 +3711,8 @@ void MainWindowSatelliteComparator::makeConnectsForMenuActions() {
                     uts::showNoDataAvailable();
                 }
             });
+    connect(ui->action_load_ROI_from_shape, &QAction::triggered, this,
+            &MainWindowSatelliteComparator::openShapeFile);
 }
 
 void MainWindowSatelliteComparator::addBaseItemsToScene() {
@@ -7618,4 +7620,159 @@ void MainWindowSatelliteComparator::choosePointBySpeyaTOA(
         return;
     }
     samplePointOnSceneChangedEvent(QPointF(bestX, bestY));
+}
+
+void MainWindowSatelliteComparator::openShapeFile() {
+    auto pixels = loadShapeFile();
+    if (pixels.empty()) {
+        uts::showOperationFailed();
+        return;
+    }
+    // Если удалось распарсить точки, отправляем сигнал
+    if (pixels.size() > 2) {
+        emit setROIpolygonFromRoute(pixels);
+    } else {
+        uts::showWarnigMessage("Координаты некорректны.",
+                               "Проверьте правильность заданных координат.");
+    }
+}
+
+QVector<QPoint> MainWindowSatelliteComparator::loadShapeFile() {
+    QVector<QPoint> pixels;
+
+    // 1. Открываем диалог выбора Shapefile (привязываем к текущему окну this)
+    QString shpPath =
+        QFileDialog::getOpenFileName(this, tr("Выберите Shapefile"), QString(),
+                                     tr("Shapefiles (*.shp);;All Files (*)"));
+
+    if (shpPath.isEmpty()) {
+        return pixels;
+    }
+
+    // Проверяем, что геопривязка снимка загружена
+    if (m_geo.resX == 0.0 || m_geo.resY == 0.0) {
+        qWarning() << "Геопривязка снимка (m_geo) не инициализирована";
+        return pixels;
+    }
+
+    // Регистрируем драйверы OGR (для GDAL 1.x)
+    OGRRegisterAll();
+
+    // 2. Собираем стандартный массив GeoTransform из полей m_geo
+    double geoTransform[6] = {m_geo.ulX, m_geo.resX,    m_geo.rotateX,
+                              m_geo.ulY, m_geo.rotateY, m_geo.resY};
+
+    // Вычисляем обратную матрицу для перевода (GeoX, GeoY) -> (PixelX, PixelY)
+    double invGeoTransform[6];
+    if (!GDALInvGeoTransform(geoTransform, invGeoTransform)) {
+        qWarning()
+            << "Ошибка вычисления обратной матрицы GeoTransform из m_geo";
+        return pixels;
+    }
+
+    // 3. Формируем систему координат снимка (WGS 84 / UTM) из m_geo
+    OGRSpatialReference dstSRS;
+    dstSRS.SetWellKnownGeogCS("WGS84");
+    dstSRS.SetUTM(static_cast<int>(m_geo.utmZone), m_geo.isNorth ? 1 : 0);
+
+    // 4. Открываем Shapefile через API GDAL/OGR 1.x
+    OGRDataSource *poDS =
+        OGRSFDriverRegistrar::Open(shpPath.toUtf8().constData(), FALSE);
+
+    if (poDS == nullptr) {
+        qWarning() << "Ошибка открытия Shapefile:" << shpPath;
+        return pixels;
+    }
+
+    OGRLayer *poLayer = poDS->GetLayer(0);
+    if (poLayer == nullptr) {
+        OGRDataSource::DestroyDataSource(poDS);
+        return pixels;
+    }
+
+    // 5. Настраиваем перепроецирование (если CRS в Shapefile отличается от UTM
+    // снимка)
+    OGRSpatialReference *shpSRS = poLayer->GetSpatialRef();
+    OGRCoordinateTransformation *poCT = nullptr;
+
+    if (shpSRS != nullptr && !shpSRS->IsSame(&dstSRS)) {
+        poCT = OGRCreateCoordinateTransformation(shpSRS, &dstSRS);
+        if (poCT == nullptr) {
+            qWarning()
+                << "Не удалось создать трансформацию координат в UTM зону"
+                << m_geo.utmZone;
+        }
+    }
+
+    // 6. Читаем первый полигон и переводим вершины в пиксели
+    poLayer->ResetReading();
+    OGRFeature *poFeature = nullptr;
+
+    while ((poFeature = poLayer->GetNextFeature()) != nullptr) {
+        OGRGeometry *poGeometry = poFeature->GetGeometryRef();
+
+        if (poGeometry != nullptr) {
+            // Перепроецируем полигон в систему координат растра, если проекции
+            // разные
+            if (poCT != nullptr) {
+                if (poGeometry->transform(poCT) != OGRERR_NONE) {
+                    qWarning() << "Ошибка перепроецирования геометрии полигона";
+                    OGRFeature::DestroyFeature(poFeature);
+                    break;
+                }
+            }
+
+            OGRwkbGeometryType geomType =
+                wkbFlatten(poGeometry->getGeometryType());
+            OGRPolygon *poPolygon = nullptr;
+
+            if (geomType == wkbPolygon) {
+                poPolygon = static_cast<OGRPolygon *>(poGeometry);
+            } else if (geomType == wkbMultiPolygon) {
+                OGRMultiPolygon *poMulti =
+                    static_cast<OGRMultiPolygon *>(poGeometry);
+                if (poMulti->getNumGeometries() > 0) {
+                    poPolygon =
+                        static_cast<OGRPolygon *>(poMulti->getGeometryRef(0));
+                }
+            }
+
+            if (poPolygon != nullptr) {
+                OGRLinearRing *poRing = poPolygon->getExteriorRing();
+                if (poRing != nullptr) {
+                    int numPoints = poRing->getNumPoints();
+                    pixels.reserve(numPoints);
+
+                    qDebug() << "Polygon pixels..........." << numPoints;
+
+                    for (int i = 0; i < numPoints; ++i) {
+                        double geoX = poRing->getX(i);
+                        double geoY = poRing->getY(i);
+
+                        double dPx = 0.0, dPy = 0.0;
+                        GDALApplyGeoTransform(invGeoTransform, geoX, geoY, &dPx,
+                                              &dPy);
+
+                        int px = static_cast<int>(std::floor(dPx));
+                        int py = static_cast<int>(std::floor(dPy));
+
+                        pixels.append(QPoint(px, py));
+                    }
+                }
+                OGRFeature::DestroyFeature(poFeature);
+                break;  // Берем только первый полигон
+            }
+        } else {
+            qDebug() << "No polygons in the shape file";
+        }
+        OGRFeature::DestroyFeature(poFeature);
+    }
+
+    // 7. Освобождаем память (по стандарту OGR 1.x)
+    if (poCT != nullptr) {
+        OCTDestroyCoordinateTransformation(poCT);
+    }
+    OGRDataSource::DestroyDataSource(poDS);
+
+    return pixels;
 }
