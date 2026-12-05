@@ -668,8 +668,8 @@ MainWindowSatelliteComparator::MainWindowSatelliteComparator(
             handleRestartedApplication(path2File, idContext);
         });
     }
-    openTiffAsLayer();
-    // WORK IN PROGRESS
+    // openTiffAsLayer();
+    //  WORK IN PROGRESS
 }
 
 MainWindowSatelliteComparator::~MainWindowSatelliteComparator() {
