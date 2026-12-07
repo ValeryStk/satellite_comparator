@@ -7607,6 +7607,9 @@ void MainWindowSatelliteComparator::choosePointBySpeyaTOA(
         for (int j = 0; j < width; ++j) {
             auto speya = getSentinelSpeyaValues(j, i);
             speya.resize(10);
+            bool isAllZero = std::all_of(speya.cbegin(), speya.cend(),
+                                         [](double val) { return val == 0.0; });
+            if (isAllZero) continue;
             // double result = euclideanDistance(speya, speyaTOA);
             double result2 = calculateSpectralAngle(speya, speyaTOA);
             if (std::isnan(result2)) continue;

@@ -21,8 +21,8 @@ calculation_solver *cs;
 AtmCorrectionMainWindow::AtmCorrectionMainWindow(QWidget *parent)
     : QMainWindow(parent), ui(new Ui::AtmCorrectionMainWindow) {
     ui->setupUi(this);
-    etalon_speyaTOA = {48.6102, 37.0505, 24.9822, 13.9631, 14.0089,
-                       10.4375, 9.36642, 7.29217, 6.55594, 2.11542};
+    etalon_speyaTOA = {59.9165, 46.32,   31.2541, 18.8549, 15.3853,
+                       13.4129, 11.5136, 9.15757, 8.50595, 2.31456};
     fitting_plot = nullptr;
     m_central_waves.resize(SENTINEL_BANDS_NUMBER);
     atm_params_plot = ui->widget_atm_params;
