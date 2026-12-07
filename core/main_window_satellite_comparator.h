@@ -257,8 +257,10 @@ private slots:
 
     void openTiffAsLayer();
 
-    bool savePolygonToShapefile(const QPolygonF &qtPolygon,
-                                const QString &filePath, int epsgCode = 4326);
+    bool savePolygonsToShapefile(
+        const QVector<QGraphicsPolygonItem *> &polygonItems,
+        const QVector<QString> &names, const QString &filePath,
+        int epsgCode = 4326);
 
     void choosePointBySpeyaTOA(const QVector<double> &speyaTOA);
     void openShapeFile();

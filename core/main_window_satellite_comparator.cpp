@@ -7514,17 +7514,23 @@ void MainWindowSatelliteComparator::openTiffAsLayer() {
     GDALClose(static_cast<GDALDatasetH>(poDataset));
 }
 
-bool MainWindowSatelliteComparator::savePolygonToShapefile(
-    const QPolygonF &qtPolygon, const QString &filePath, int epsgCode) {
-    if (qtPolygon.isEmpty()) {
-        qWarning() << "Полигон пуст!";
+bool MainWindowSatelliteComparator::savePolygonsToShapefile(
+    const QVector<QGraphicsPolygonItem *> &polygonItems,
+    const QVector<QString> &names, const QString &filePath, int epsgCode) {
+    if (polygonItems.isEmpty()) {
+        qWarning() << "Список полигонов пуст!";
         return false;
     }
 
-    // 1. Регистрация векторных драйверов OGR (вместо GDALAllRegister)
+    if (m_geo.resX == 0.0 || m_geo.resY == 0.0) {
+        qCritical() << "Геопривязка снимка (m_geo) не инициализирована!";
+        return false;
+    }
+
+    // 1. Регистрация векторных драйверов OGR (GDAL 1.x)
     OGRRegisterAll();
 
-    // 2. Получение драйвера ESRI Shapefile через OGRSFDriverRegistrar
+    // 2. Получение драйвера ESRI Shapefile
     OGRSFDriver *driver =
         OGRSFDriverRegistrar::GetRegistrar()->GetDriverByName("ESRI Shapefile");
     if (!driver) {
@@ -7532,7 +7538,12 @@ bool MainWindowSatelliteComparator::savePolygonToShapefile(
         return false;
     }
 
-    // 3. Создание источника данных OGRDataSource (вместо GDALDataset)
+    // Удаляем существующий набор файлов Shapefile перед перезаписью
+    if (QFile::exists(filePath)) {
+        driver->DeleteDataSource(filePath.toUtf8().constData());
+    }
+
+    // 3. Создание источника данных
     OGRDataSource *dataSource =
         driver->CreateDataSource(filePath.toUtf8().constData(), nullptr);
     if (!dataSource) {
@@ -7540,54 +7551,125 @@ bool MainWindowSatelliteComparator::savePolygonToShapefile(
         return false;
     }
 
-    // 4. Настройка системы координат
-    OGRSpatialReference srs;
-    srs.importFromEPSG(epsgCode);
+    // 4. Исходная система координат снимка (WGS 84 / UTM) из m_geo
+    OGRSpatialReference srcSRS;
+    srcSRS.SetWellKnownGeogCS("WGS84");
+    srcSRS.SetUTM(static_cast<int>(m_geo.utmZone), m_geo.isNorth ? 1 : 0);
 
-    // 5. Создание слоя в OGRDataSource
-    OGRLayer *layer =
-        dataSource->CreateLayer("polygon_layer", &srs, wkbPolygon, nullptr);
-    if (!layer) {
-        qCritical() << "Не удалось создать слой!";
+    // Целевая система координат из аргумента epsgCode
+    OGRSpatialReference dstSRS;
+    if (dstSRS.importFromEPSG(epsgCode) != OGRERR_NONE) {
+        qCritical() << "Неизвестный код EPSG:" << epsgCode;
         OGRDataSource::DestroyDataSource(dataSource);
         return false;
     }
 
-    // (Опционально) Добавление поля id
+    // Настраиваем трансформацию (если целевой EPSG отличается от UTM снимка)
+    OGRCoordinateTransformation *poCT = nullptr;
+    if (!srcSRS.IsSame(&dstSRS)) {
+        poCT = OGRCreateCoordinateTransformation(&srcSRS, &dstSRS);
+        if (!poCT) {
+            qCritical() << "Не удалось создать трансформацию из UTM в EPSG:"
+                        << epsgCode << "Причина:" << CPLGetLastErrorMsg();
+            OGRDataSource::DestroyDataSource(dataSource);
+            return false;
+        }
+    }
+
+    // Кодировка UTF-8 для кириллицы в атрибутах
+    char **layerOptions = nullptr;
+    layerOptions = CSLSetNameValue(layerOptions, "ENCODING", "UTF-8");
+
+    // 5. Создание слоя с целевой системой координат dstSRS
+    OGRLayer *layer = dataSource->CreateLayer("polygon_layer", &dstSRS,
+                                              wkbPolygon, layerOptions);
+    CSLDestroy(layerOptions);
+
+    if (!layer) {
+        qCritical() << "Не удалось создать слой!";
+        if (poCT) OCTDestroyCoordinateTransformation(poCT);
+        OGRDataSource::DestroyDataSource(dataSource);
+        return false;
+    }
+
+    // Добавление полей id и name
     OGRFieldDefn idField("id", OFTInteger);
     layer->CreateField(&idField);
 
-    // 6. Создание объекта и геометрии
-    OGRFeature *feature = OGRFeature::CreateFeature(layer->GetLayerDefn());
-    feature->SetField("id", 1);
+    OGRFieldDefn nameField("name", OFTString);
+    nameField.SetWidth(254);
+    layer->CreateField(&nameField);
 
-    OGRPolygon ogrPoly;
-    OGRLinearRing ring;
+    // Матрица перевода пикселей снимка в координаты UTM
+    double geoTransform[6] = {m_geo.ulX, m_geo.resX,    m_geo.rotateX,
+                              m_geo.ulY, m_geo.rotateY, m_geo.resY};
 
-    for (const QPointF &pt : qtPolygon) {
-        ring.addPoint(pt.x(), pt.y());
-    }
+    // 6. Обход полигонов, перевод координат и запись в слой
+    for (int i = 0; i < polygonItems.size(); ++i) {
+        const QGraphicsPolygonItem *item = polygonItems[i];
+        if (!item) continue;
 
-    // Замыкание кольца полигона
-    if (qtPolygon.first() != qtPolygon.last()) {
-        ring.addPoint(qtPolygon.first().x(), qtPolygon.first().y());
-    }
+        QPolygonF scenePolygon = item->mapToScene(item->polygon());
+        if (scenePolygon.isEmpty()) continue;
 
-    ogrPoly.addRing(&ring);
-    feature->SetGeometry(&ogrPoly);
+        OGRFeature *feature = OGRFeature::CreateFeature(layer->GetLayerDefn());
+        feature->SetField("id", i + 1);
 
-    // 7. Запись объекта в слой
-    if (layer->CreateFeature(feature) != OGRERR_NONE) {
-        qCritical() << "Ошибка при записи объекта в слой!";
+        QString objName = (i < names.size() && !names[i].isEmpty())
+                              ? names[i]
+                              : QString("Polygon_%1").arg(i + 1);
+        feature->SetField("name", objName.toUtf8().constData());
+
+        OGRPolygon ogrPoly;
+        OGRLinearRing ring;
+
+        auto addGeoPoint = [&](const QPointF &pt) {
+            double utmX = 0.0, utmY = 0.0;
+            GDALApplyGeoTransform(geoTransform, pt.x(), pt.y(), &utmX, &utmY);
+            ring.addPoint(utmX, utmY);
+        };
+
+        for (const QPointF &pt : scenePolygon) {
+            addGeoPoint(pt);
+        }
+
+        // Замыкание кольца полигона
+        if (scenePolygon.first() != scenePolygon.last()) {
+            addGeoPoint(scenePolygon.first());
+        }
+
+        ogrPoly.addRing(&ring);
+
+        // Перепроецируем полигон из UTM снимка в целевой epsgCode (например,
+        // 4326)
+        if (poCT && ogrPoly.transform(poCT) != OGRERR_NONE) {
+            qCritical() << "Ошибка перепроецирования объекта:" << objName
+                        << "Причина:" << CPLGetLastErrorMsg();
+            OGRFeature::DestroyFeature(feature);
+            OCTDestroyCoordinateTransformation(poCT);
+            OGRDataSource::DestroyDataSource(dataSource);
+            return false;
+        }
+
+        feature->SetGeometry(&ogrPoly);
+
+        // 7. Запись объекта в слой
+        if (layer->CreateFeature(feature) != OGRERR_NONE) {
+            qCritical() << "Ошибка при записи объекта:" << objName;
+            OGRFeature::DestroyFeature(feature);
+            if (poCT) OCTDestroyCoordinateTransformation(poCT);
+            OGRDataSource::DestroyDataSource(dataSource);
+            return false;
+        }
+
         OGRFeature::DestroyFeature(feature);
-        OGRDataSource::DestroyDataSource(dataSource);
-        return false;
     }
 
-    // 8. Освобождение памяти и сохранение на диск
-    OGRFeature::DestroyFeature(feature);
-    OGRDataSource::DestroyDataSource(
-        dataSource);  // В GDAL 1.x используется вместо GDALClose
+    // 8. Освобождение ресурсов и сохранение на диск
+    if (poCT) {
+        OCTDestroyCoordinateTransformation(poCT);
+    }
+    OGRDataSource::DestroyDataSource(dataSource);
 
     return true;
 }
@@ -7646,11 +7728,18 @@ void MainWindowSatelliteComparator::openShapeFile() {
 }
 
 void MainWindowSatelliteComparator::saveCheckedRoisToShapeFile() {
+    QVector<QString> names;
+    QVector<QGraphicsPolygonItem *> polygonItems;
     auto ids = m_layer_roi_list->getRoiIds();
     for (int i = 0; i < ids.size(); ++i) {
         QString id = ids[i]->data(Qt::UserRole).toString();
-        qDebug() << "Gui name: " << ids[i]->text() << "__is: " << id;
+        QString name = ids[i]->text();
+        qDebug() << "Gui name: " << name << "__is: " << id;
+        polygonItems.append(
+            ui->graphicsView_satellite_image->getPolygonById(id));
+        names.append(name);
     }
+    savePolygonsToShapefile(polygonItems, names, "test_shape.shp");
 }
 
 QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile() {
