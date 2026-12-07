@@ -60,6 +60,19 @@ void LayerList::deleteAllItems() {
     }
 }
 
+QVector<QString> LayerList::getRoiIds() {
+    QVector<QString> checkedItems;
+
+    for (int i = 0; i < count(); ++i) {
+        QListWidgetItem* item = this->item(i);
+        if (item->checkState() == Qt::Checked) {
+            QString id = item->data(Qt::UserRole).toString();
+            checkedItems.append(id);
+        }
+    }
+    return checkedItems;
+}
+
 void LayerList::showContextMenu(const QPoint& pos) {
     QListWidgetItem* item = itemAt(pos);
     if (!item) return;

@@ -189,6 +189,7 @@
     <addaction name="action_copy_pixel_Ksy"/>
     <addaction name="action_add_ROI_from_clippboard"/>
     <addaction name="action_load_ROI_from_shape"/>
+    <addaction name="action_save_ROI_to_ShapeFile"/>
    </widget>
    <addaction name="menu"/>
    <addaction name="menu_3"/>
@@ -340,6 +341,11 @@
   <action name="action_load_ROI_from_shape">
    <property name="text">
     <string>Загрузка ROI из shape файла</string>
+   </property>
+  </action>
+  <action name="action_save_ROI_to_ShapeFile">
+   <property name="text">
+    <string>Сохранение ROI в shape файл</string>
    </property>
   </action>
  </widget>

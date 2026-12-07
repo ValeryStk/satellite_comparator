@@ -262,6 +262,7 @@ private slots:
 
     void choosePointBySpeyaTOA(const QVector<double> &speyaTOA);
     void openShapeFile();
+    void saveCheckedRoisToShapeFile();
 
 private:
     //! \brief Указатель на графический интерфейс пользователя главного окна

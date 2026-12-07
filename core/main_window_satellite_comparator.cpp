@@ -3718,6 +3718,8 @@ void MainWindowSatelliteComparator::makeConnectsForMenuActions() {
             });
     connect(ui->action_load_ROI_from_shape, &QAction::triggered, this,
             &MainWindowSatelliteComparator::openShapeFile);
+    connect(ui->action_save_ROI_to_ShapeFile, &QAction::triggered, this,
+            &MainWindowSatelliteComparator::saveCheckedRoisToShapeFile);
 }
 
 void MainWindowSatelliteComparator::addBaseItemsToScene() {
@@ -7641,6 +7643,11 @@ void MainWindowSatelliteComparator::openShapeFile() {
         qDebug() << shapes[i].name;
         emit setROIpolygonsFromRouteWithName(shapes[i].pixels, shapes[i].name);
     }
+}
+
+void MainWindowSatelliteComparator::saveCheckedRoisToShapeFile() {
+    auto ids = m_layer_roi_list->getRoiIds();
+    qDebug() << ids;
 }
 
 QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile() {

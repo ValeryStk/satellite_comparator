@@ -19,6 +19,7 @@ public:
     void removeItemList(const QString& item);
     void mayBeHideMayBeShow(QListWidgetItem* item);
     void deleteAllItems();
+    QVector<QString> getRoiIds();
 
     virtual QMenu* createContextMenu();
 
