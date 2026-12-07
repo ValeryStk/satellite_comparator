@@ -7647,7 +7647,10 @@ void MainWindowSatelliteComparator::openShapeFile() {
 
 void MainWindowSatelliteComparator::saveCheckedRoisToShapeFile() {
     auto ids = m_layer_roi_list->getRoiIds();
-    qDebug() << ids;
+    for (int i = 0; i < ids.size(); ++i) {
+        QString id = ids[i]->data(Qt::UserRole).toString();
+        qDebug() << "Gui name: " << ids[i]->text() << "__is: " << id;
+    }
 }
 
 QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile() {

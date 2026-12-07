@@ -60,14 +60,14 @@ void LayerList::deleteAllItems() {
     }
 }
 
-QVector<QString> LayerList::getRoiIds() {
-    QVector<QString> checkedItems;
+QVector<QListWidgetItem*> LayerList::getRoiIds() {
+    QVector<QListWidgetItem*> checkedItems;
 
     for (int i = 0; i < count(); ++i) {
         QListWidgetItem* item = this->item(i);
         if (item->checkState() == Qt::Checked) {
             QString id = item->data(Qt::UserRole).toString();
-            checkedItems.append(id);
+            checkedItems.append(item);
         }
     }
     return checkedItems;
