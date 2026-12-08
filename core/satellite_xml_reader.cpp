@@ -56,6 +56,31 @@ double extractDoubleParameter(const QString& filename, const QString& tagName) {
     return -1.0;
 }
 
+QString extractStringParameter(const QString& filename,
+                               const QString& tagName) {
+    QFile file(filename);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qWarning() << "Cannot open file:" << file.errorString();
+        return "";
+    }
+
+    QDomDocument doc;
+    if (!doc.setContent(&file)) {
+        qWarning() << "Invalid XML data";
+        file.close();
+        return "";
+    }
+    file.close();
+
+    QDomNodeList nodes = doc.elementsByTagName(tagName);
+    if (!nodes.isEmpty()) {
+        QDomElement e = nodes.item(0).toElement();
+        return e.text();
+    }
+
+    return "";
+}
+
 }  // namespace
 
 namespace satc {
@@ -347,6 +372,10 @@ double getAverageCaptureAzimutAngle(const QString& filename) {
     }
 
     return count > 0 ? sum / count : 0.0;
+}
+
+QString extractSentinelProductUri(const QString& pathToXml) {
+    return extractStringParameter(pathToXml, "PRODUCT_URI");
 }
 
 }  // end namespace satc

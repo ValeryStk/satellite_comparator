@@ -108,6 +108,7 @@ extern const QHash<int, int> sentinel2B_index_by_centralWave;
 struct SENTINEL_METADATA {
     bool isHeaderValid = false;
     bool sentinel_missed_channels[SENTINEL_BANDS_NUMBER];
+    QString product_uri;
     QString root_path;
     QString files[SENTINEL_BANDS_NUMBER];
     QDateTime date_time_capture;

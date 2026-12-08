@@ -24,6 +24,9 @@ double getSunAzimuthAngleForSentinel(const QString& filename);
 double getAverageCaptureZenitAngle(const QString& filename);
 
 double getAverageCaptureAzimutAngle(const QString& filename);
+
+QString extractSentinelProductUri(const QString& pathToXml);
+
 }  // namespace satc
 
 #endif  // SATELLITE_XML_READER_H

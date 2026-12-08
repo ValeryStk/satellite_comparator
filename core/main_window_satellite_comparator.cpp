@@ -674,6 +674,7 @@ MainWindowSatelliteComparator::MainWindowSatelliteComparator(
 
 MainWindowSatelliteComparator::~MainWindowSatelliteComparator() {
     saveViewStates();
+    saveCheckedRoisToShapeFile();
     delete ui;
     gdal_close_driver();
 }
@@ -1430,6 +1431,9 @@ void MainWindowSatelliteComparator::openCommonSentinelHeaderData(
     QFileInfo fi(headerName);
     m_root_path = fi.path();
     m_sentinel_metadata.root_path = fi.path();
+    m_sentinel_metadata.product_uri =
+        satc::extractSentinelProductUri(headerName);
+    qDebug() << "Product uri: " << m_sentinel_metadata.product_uri;
     QString dataLoadingMessage =
         QString("Загрузка данных %1...").arg(satellite_name);
     ProgressInformator pi(this, msg::kLoadSingleSentinelTask);
@@ -1608,6 +1612,12 @@ void MainWindowSatelliteComparator::openCommonSentinelHeaderData(
     samplePointOnSceneChangedEvent(QPointF(x, y));
     centerSceneOnCrossSquare();
     isDataLoaded = true;
+    auto shapes = loadShapeFile("shape_files/" +
+                                m_sentinel_metadata.product_uri + ".shp");
+    for (int i = 0; i < shapes.size(); ++i) {
+        // qDebug() << shapes[i].name;
+        emit setROIpolygonsFromRouteWithName(shapes[i].pixels, shapes[i].name);
+    }
 }
 
 void MainWindowSatelliteComparator::processBekasDataForComparing(
@@ -7731,6 +7741,7 @@ void MainWindowSatelliteComparator::saveCheckedRoisToShapeFile() {
     QVector<QString> names;
     QVector<QGraphicsPolygonItem *> polygonItems;
     auto ids = m_layer_roi_list->getRoiIds();
+    if (ids.empty()) return;
     for (int i = 0; i < ids.size(); ++i) {
         QString id = ids[i]->data(Qt::UserRole).toString();
         QString name = ids[i]->text();
@@ -7739,19 +7750,29 @@ void MainWindowSatelliteComparator::saveCheckedRoisToShapeFile() {
             ui->graphicsView_satellite_image->getPolygonById(id));
         names.append(name);
     }
-    savePolygonsToShapefile(polygonItems, names, "test_shape.shp");
+    QDir dir;
+    dir.mkdir("shape_files");
+    QString shapeName =
+        QString("shape_files/%1.shp").arg(m_sentinel_metadata.product_uri);
+    savePolygonsToShapefile(polygonItems, names, shapeName);
 }
 
-QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile() {
+QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile(
+    QString path) {
     QVector<ShapePolygon> resultPolygons;
 
     // 1. Открываем диалог выбора Shapefile
-    QString shpPath =
-        QFileDialog::getOpenFileName(this, tr("Выберите Shapefile"), QString(),
-                                     tr("Shapefiles (*.shp);;All Files (*)"));
-
-    if (shpPath.isEmpty()) {
-        return resultPolygons;
+    QString shpPath;
+    QFileInfo fi(path);
+    if (!fi.exists() && !path.contains("shape_files/")) {
+        shpPath = QFileDialog::getOpenFileName(
+            this, tr("Выберите Shapefile"), QString(),
+            tr("Shapefiles (*.shp);;All Files (*)"));
+        if (shpPath.isEmpty()) {
+            return resultPolygons;
+        }
+    } else {
+        shpPath = path;
     }
 
     // Проверяем, что геопривязка снимка инициализирована
