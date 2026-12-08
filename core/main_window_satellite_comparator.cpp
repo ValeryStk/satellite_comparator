@@ -7778,6 +7778,8 @@ QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile(
     // Проверяем, что геопривязка снимка инициализирована
     if (m_geo.resX == 0.0 || m_geo.resY == 0.0) {
         qWarning() << "Геопривязка снимка (m_geo) не инициализирована";
+        uts::showWarnigMessage("Ошибка геопривязки",
+                               "Геопривязка снимка не инициализирована");
         return resultPolygons;
     }
 
@@ -7805,6 +7807,8 @@ QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile(
         OGRSFDriverRegistrar::Open(shpPath.toUtf8().constData(), FALSE);
     if (poDS == nullptr) {
         qWarning() << "Ошибка открытия Shapefile:" << shpPath;
+        uts::showErrorMessage("Ошибка открытия Shapefile",
+                              "Проверьте корректность входных данных.");
         return resultPolygons;
     }
 
@@ -7882,6 +7886,10 @@ QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile(
 
                     int px = static_cast<int>(std::floor(dPx));
                     int py = static_cast<int>(std::floor(dPy));
+                    if (px < 0 || px > m_satellite_image.width() || py < 0 ||
+                        py > m_satellite_image.height()) {
+                        break;
+                    }
                     item.pixels.append(QPoint(px, py));
                 }
 
