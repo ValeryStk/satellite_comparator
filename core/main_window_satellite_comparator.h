@@ -227,9 +227,13 @@ private slots:
 
     void loadSentinelTOA();
 
+    void loadSentinelTOA_60m();
+
     // Загрузка данных Sen2Cor для сравнения с различными методами атмосферной
     // коррекции
     void loadSentinelSen2Cor();
+
+    void loadSentinelSen2Cor_60m();
 
     void setCursorByGeo();
 
@@ -497,6 +501,8 @@ private:
 
     void read_sentinel2_bands_data(QVector<sad::BAND_DATA> &data,
                                    const QString &root_path);
+    void read_sentinel2_bands_data_60m(QVector<sad::BAND_DATA> &data,
+                                       const QString &root_path);
 
     void gdal_start_driver();
     void gdal_close_driver();
@@ -577,6 +583,9 @@ private:
     uint16_t *loadSCLForSentinel(int &width, int &height,
                                  const QString &rootPath);
 
+    uint16_t *loadSCLForSentinel_60m(int &width, int &height,
+                                     const QString &rootPath);
+
     bool saveSentinelToGeoTiff(const QVector<sad::BAND_DATA> &bands,
                                const sad::geoTransform &gt,
                                const QString &outputFilePath);
@@ -589,6 +598,7 @@ private:
     void restartApplication(const QString path, int id);
     void handleRestartedApplication(const QString path, const int id);
     void openSentinelTOA(QString headerName);
+    void openSentinelTOA_60m(QString headerName);
     QVector<ShapePolygon> loadShapeFile(QString path = "");
 
     bool m_mouse_tracking_enabled = true;

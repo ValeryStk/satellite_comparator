@@ -150,6 +150,7 @@
       <string>Загрузка данных без атмосферной коррекции</string>
      </property>
      <addaction name="actionSentinel2_TOA"/>
+     <addaction name="actionSentinel2_L1C_60"/>
     </widget>
     <widget class="QMenu" name="menu_7">
      <property name="title">
@@ -263,7 +264,7 @@
   </action>
   <action name="actionSentinel2_TOA">
    <property name="text">
-    <string>Sentinel2 (L1C)</string>
+    <string>Sentinel2 (L1C) 20 метров</string>
    </property>
   </action>
   <action name="action_load_hyper_spectral_data">
@@ -346,6 +347,11 @@
   <action name="action_save_ROI_to_ShapeFile">
    <property name="text">
     <string>Сохранение ROI в shape файл</string>
+   </property>
+  </action>
+  <action name="actionSentinel2_L1C_60">
+   <property name="text">
+    <string>Sentinel2(L1C) 60 метров</string>
    </property>
   </action>
  </widget>

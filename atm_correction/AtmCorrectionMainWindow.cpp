@@ -301,8 +301,13 @@ AtmCorrectionMainWindow::AtmCorrectionMainWindow(QWidget *parent)
         qDebug() << m_central_waves;
     });
 
-    connect(ui->action_sen2cor, SIGNAL(triggered()), this,
-            SIGNAL(responseForLoadingSen2CorData()));
+    connect(ui->action_sen2cor, &QAction::triggered, [this]() {
+        if (isResolution60m) {
+            emit responseForLoadingSen2CorData_60m();
+        } else {
+            emit responseForLoadingSen2CorData();
+        }
+    });
 
     connect(ui->action_CATI, &QAction::triggered,
             [this]() { copyDataFromPlotToClipboard(11); });
@@ -477,6 +482,10 @@ void AtmCorrectionMainWindow::on_comboBox_satellite_type_currentIndexChanged(
 
     atm_params_plot->replot();
     atm_params_plot->rescaleAxes(true);
+}
+
+void AtmCorrectionMainWindow::setIsResolution60m(bool value) {
+    isResolution60m = value;
 }
 
 bool AtmCorrectionMainWindow::getIsTOASentinelLoaded() const {

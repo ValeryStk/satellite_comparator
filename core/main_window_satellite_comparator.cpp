@@ -208,6 +208,50 @@ void downsample_uint16(const uint16_t *input, uint16_t *output, const int width,
     }
 }
 
+void downsample_10m_to_60m_uint16(const uint16_t *input, uint16_t *output,
+                                  const int width, const int height) {
+    int outWidth = width / 6;
+    int outHeight = height / 6;
+
+    for (int y = 0; y < outHeight; ++y) {
+        for (int x = 0; x < outWidth; ++x) {
+            int inX = x * 6;
+            int inY = y * 6;
+
+            uint32_t sum = 0;
+            for (int dy = 0; dy < 6; ++dy) {
+                for (int dx = 0; dx < 6; ++dx) {
+                    sum += input[(inY + dy) * width + (inX + dx)];
+                }
+            }
+
+            output[y * outWidth + x] = static_cast<uint16_t>(sum / 36);
+        }
+    }
+}
+
+void downsample_20m_to_60m_uint16(const uint16_t *input, uint16_t *output,
+                                  const int width, const int height) {
+    int outWidth = width / 3;
+    int outHeight = height / 3;
+
+    for (int y = 0; y < outHeight; ++y) {
+        for (int x = 0; x < outWidth; ++x) {
+            int inX = x * 3;
+            int inY = y * 3;
+
+            uint32_t sum = 0;
+            for (int dy = 0; dy < 3; ++dy) {
+                for (int dx = 0; dx < 3; ++dx) {
+                    sum += input[(inY + dy) * width + (inX + dx)];
+                }
+            }
+
+            output[y * outWidth + x] = static_cast<uint16_t>(sum / 9);
+        }
+    }
+}
+
 void upsample_by_3_uint16(const uint16_t *input, uint16_t *output,
                           const int width, const int height) {
     int outWidth = width * 3;
@@ -652,6 +696,8 @@ MainWindowSatelliteComparator::MainWindowSatelliteComparator(
             SLOT(createImageWithAtmCorrecton()));  // action_sen2cor
     connect(&m_ac, SIGNAL(responseForLoadingSen2CorData()), this,
             SLOT(loadSentinelSen2Cor()));
+    connect(&m_ac, SIGNAL(responseForLoadingSen2CorData_60m()), this,
+            SLOT(loadSentinelSen2Cor_60m()));
     connect(&m_ac, SIGNAL(calculateStatisticSen2Cor_CATI()), this,
             SLOT(calculateSen2CorCATIaccuracy()));
     connect(&m_ac, SIGNAL(findBasePixels()), this, SLOT(basePixelAnalyzer()));
@@ -3696,6 +3742,8 @@ void MainWindowSatelliteComparator::makeConnectsForMenuActions() {
             &MainWindowSatelliteComparator::loadMaskForSentinelMenu);
     connect(ui->actionSentinel2_TOA, &QAction::triggered, this,
             &MainWindowSatelliteComparator::loadSentinelTOA);
+    connect(ui->actionSentinel2_L1C_60, &QAction::triggered, this,
+            &MainWindowSatelliteComparator::loadSentinelTOA_60m);
 
     connect(ui->action_setCursorByGeoCoord, &QAction::triggered, this,
             &MainWindowSatelliteComparator::setCursorByGeo);
@@ -3776,6 +3824,50 @@ void MainWindowSatelliteComparator::read_sentinel2_bands_data(
             // Выделяем буфер вручную
             uint16_t *buffer = new uint16_t[outX * outY];
             upsample_by_3_uint16(data[i].data, buffer, xS, yS);
+
+            delete[] data[i].data;
+            data[i].data = buffer;
+            data[i].width = outX;
+            data[i].height = outY;
+        }
+
+        qDebug() << "Sentinel band" << data[i].gui_name
+                 << "size:" << data[i].width << data[i].height;
+        // if (data[i].width != xS) qDebug() << "WRONG X";
+        // if (data[i].height != yS) qDebug() << "WRONG Y";
+    }
+}
+
+void MainWindowSatelliteComparator::read_sentinel2_bands_data_60m(
+    QVector<sad::BAND_DATA> &data, const QString &root_path) {
+    for (int i = 0; i < data.size(); ++i) {
+        const QString &band_file_name = data[i].file_name;
+        int xS = 0;
+        int yS = 0;
+        const QString fullPath = root_path + "/" + band_file_name + ".jp2";
+        data[i].data = readTiff(fullPath, xS, yS);
+        data[i].width = xS;
+        data[i].height = yS;
+        if (data[i].resolution_in_pixel_meters == "R10m") {
+            qDebug() << "RESOLUTION 10 TO 60";
+            int outX = xS / 6;
+            int outY = yS / 6;
+            // Выделяем буфер вручную
+            uint16_t *buffer = new uint16_t[outX * outY];
+            downsample_10m_to_60m_uint16(data[i].data, buffer, xS, yS);
+            delete[] data[i].data;
+            data[i].data = buffer;
+            data[i].width = outX;
+            data[i].height = outY;
+        }
+
+        if (data[i].resolution_in_pixel_meters == "R20m") {
+            qDebug() << "RESOLUTION 20 TO 60";
+            int outX = xS / 3;
+            int outY = yS / 3;
+            // Выделяем буфер вручную
+            uint16_t *buffer = new uint16_t[outX * outY];
+            downsample_20m_to_60m_uint16(data[i].data, buffer, xS, yS);
 
             delete[] data[i].data;
             data[i].data = buffer;
@@ -4859,6 +4951,28 @@ uint16_t *MainWindowSatelliteComparator::loadSCLForSentinel(
     return readTiff(sclPath, width, height);
 }
 
+uint16_t *MainWindowSatelliteComparator::loadSCLForSentinel_60m(
+    int &width, int &height, const QString &rootPath) {
+    width = 0;
+    height = 0;
+
+    QDirIterator it(rootPath, QStringList() << "*SCL_60m.jp2", QDir::Files,
+                    QDirIterator::Subdirectories);
+
+    QString sclPath;
+    if (it.hasNext()) {
+        sclPath = it.next();
+    }
+
+    if (sclPath.isEmpty()) {
+        qDebug() << "SCL_60m.jp2 not found in:" << rootPath;
+        return nullptr;
+    }
+
+    qDebug() << "SCL path:" << sclPath;
+    return readTiff(sclPath, width, height);
+}
+
 bool MainWindowSatelliteComparator::saveSentinelToGeoTiff(
     const QVector<sad::BAND_DATA> &bands, const sad::geoTransform &gt,
     const QString &outputFilePath) {
@@ -4993,7 +5107,8 @@ void MainWindowSatelliteComparator::restartApplication(const QString path,
     arguments << "--context" << QString::number(id);
 
     // 4. Запускаем копию приложения.
-    // QProcess сам корректно экранирует пробелы и кириллицу для Windows API.
+    // QProcess сам корректно экранирует пробелы и кириллицу для Windows
+    // API.
     QProcess::startDetached(program, arguments);
 
     // 5. Закрываем текущее приложение
@@ -5005,16 +5120,17 @@ void MainWindowSatelliteComparator::handleRestartedApplication(
     // Надо добавить перечисления и обработать через Switch case
     if (id == 0) {  // Это перезагрузка для Sentinel с атмосферной коррекцией
         openSentinel2_l2a_HeaderData(path);
-    } else if (id ==
-               1) {  // Это перезагрузка для Sentinel без атмосферной коррекцией
+    } else if (id == 1) {  // Это перезагрузка для Sentinel без атмосферной
+                           // коррекцией
         openSentinelTOA(path);
     } else if (id == 2) {  // Это перезагрузка для Landsat
         openCommonLandsatHeaderData(path);
     } else if (id == 3) {  // Временной ряд универсальный (Sentinel и Landsat)
         openTimeRowData();
+    } else if (id == 4) {
+        openSentinelTOA_60m(path);
     }
     qDebug() << "Handle Reloading ID:" << id;
-    ;
 }
 
 void MainWindowSatelliteComparator::openSentinelTOA(QString headerName) {
@@ -5309,6 +5425,207 @@ void MainWindowSatelliteComparator::loadSentinelTOA() {
     openSentinelTOA(headerName);
 }
 
+void MainWindowSatelliteComparator::loadSentinelTOA_60m() {
+    QString headerName =
+        getPathToSentinelHeader(this, satc::satellite_name_sentinel_2A_TOA);
+    if (isDataLoaded) {
+        restartApplication(headerName, 4);
+        return;
+    }
+
+    openSentinelTOA_60m(headerName);
+}
+
+void MainWindowSatelliteComparator::openSentinelTOA_60m(QString headerName) {
+    qDebug() << "Sentinel TOA 60 metrov: " << headerName;
+    QFile file(headerName);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qWarning() << "Не удалось открыть файл Sentinel XML";
+        return;
+    }
+
+    QDomDocument doc;
+    if (!doc.setContent(&file)) {
+        qWarning() << "Ошибка разбора XML";
+        file.close();
+        return;
+    }
+    file.close();
+    ui->graphicsView_satellite_image->setIsSignal(false);
+    m_scene_cross_square_item->setVisible(false);
+    m_sentinel_metadata.solar_irradiance =
+        satc::extractSolarIrradianceForSentinel(headerName);
+    const QString satelliteType =
+        satc::extractSpacecraftName(headerName).toUpper();
+    qDebug() << "Satellite name: " << satelliteType;
+    m_satelite_type = sad::SENTINEL_2A;
+    QString sentinelTOAname;
+    if (satelliteType == satc::satellite_name_sentinel_2A) {
+        m_satelite_type = sad::SENTINEL_2A;
+        sentinelTOAname = satc::satellite_name_sentinel_2A_TOA;
+        m_ac.updateSatelliteType("sentinel 2A");
+    } else if (satelliteType == satc::satellite_name_sentinel_2B) {
+        m_satelite_type = sad::SENTINEL_2B;
+        sentinelTOAname = satc::satellite_name_sentinel_2B_TOA;
+        m_ac.updateSatelliteType("sentinel 2B");
+    } else if (satelliteType == satc::satellite_name_sentinel_2C) {
+        m_satelite_type = sad::SENTINEL_2C;
+        sentinelTOAname = satc::satellite_name_sentinel_2C_TOA;
+        m_ac.updateSatelliteType("sentinel 2C");
+    }
+    title_satellite_name->setText(sentinelTOAname);
+    ProgressInformator pi(this, msg::kLoadSentinel_Level_1_no_atm_correction);
+    QFileInfo fi(headerName);
+    m_root_path = fi.path();
+    m_sentinel_metadata.root_path = fi.path();
+    QString dataLoadingMessage = QString("Загрузка данных %1...")
+                                     .arg(satc::satellite_name_sentinel_2A_TOA);
+    ui->statusbar->showMessage(dataLoadingMessage);
+    QApplication::processEvents();
+
+    QStringList imageFiles;
+    QDomNodeList imageNodes = doc.elementsByTagName("IMAGE_FILE");
+    for (int i = 0; i < imageNodes.count(); ++i) {
+        QDomNode node = imageNodes.at(i);
+        imageFiles << node.toElement().text();
+    }
+
+    QStringList filteredFiles;
+
+    for (const QString &file : qAsConst(imageFiles)) {
+        for (int i = 0; i < SENTINEL_BANDS_NUMBER; ++i) {
+            // if (i != 1 && i != 2 && i != 3) continue;
+            //  Ищем точное вхождение ключа как часть имени файла
+            if (file.contains("_" + sad::sentinel_bands_keys[i])) {
+                filteredFiles << file;
+                break;  // нашли — переходим к следующему файлу
+            }
+        }
+    }
+    qDebug() << "filtered files:" << filteredFiles;
+
+    for (int i = 0; i < SENTINEL_BANDS_NUMBER; ++i) {
+        QString target = "_" + sad::sentinel_bands_keys[i];
+        QStringList list = filteredFiles.filter(target);
+        if (list.size() == 1) {
+            m_sentinel_metadata.sentinel_missed_channels[i] = false;
+            m_sentinel_metadata.files[i] = list.at(0);
+            qDebug() << m_sentinel_metadata.files[i];
+        } else if (list.size() > 1) {
+            qDebug() << "DUBLICATED FILES IN FINAL FILES LIST...";
+        }
+        target = "";
+    }
+
+    if (m_dynamic_checkboxes_widget) m_dynamic_checkboxes_widget->clear();
+    QList<QString> availableBandNames;
+    QString gui_channels[SENTINEL_BANDS_NUMBER];
+    double central_waves[SENTINEL_BANDS_NUMBER];
+    if (m_satelite_type == sad::SENTINEL_2A) {
+        copyQStringArray(sad::sentinel_2A_gui_band_names, gui_channels,
+                         SENTINEL_BANDS_NUMBER);
+        std::copy(sad::sentinel_2A_central_wave_lengths,
+                  sad::sentinel_2A_central_wave_lengths + SENTINEL_BANDS_NUMBER,
+                  central_waves);
+    } else if (m_satelite_type == sad::SENTINEL_2B) {
+        copyQStringArray(sad::sentinel_2B_gui_band_names, gui_channels,
+                         SENTINEL_BANDS_NUMBER);
+        std::copy(sad::sentinel_2B_central_wave_lengths,
+                  sad::sentinel_2B_central_wave_lengths + SENTINEL_BANDS_NUMBER,
+                  central_waves);
+    } else if (m_satelite_type == sad::SENTINEL_2C) {
+        copyQStringArray(sad::sentinel_2C_gui_band_names, gui_channels,
+                         SENTINEL_BANDS_NUMBER);
+        std::copy(sad::sentinel_2C_central_wave_lengths,
+                  sad::sentinel_2C_central_wave_lengths + SENTINEL_BANDS_NUMBER,
+                  central_waves);
+    }
+
+    for (int i = 0; i < SENTINEL_BANDS_NUMBER; ++i) {
+        if (!m_sentinel_metadata.sentinel_missed_channels[i]) {
+            sad::BAND_DATA data;
+            // if (gui_channels[i].contains("WV")) continue;
+            availableBandNames << gui_channels[i];
+            data.solar_irradiance = m_sentinel_metadata.solar_irradiance[i];
+            data.gui_name = gui_channels[i];
+            data.central_wave_length = central_waves[i];
+            data.file_name = m_sentinel_metadata.files[i];
+            data.resolution_in_pixel_meters =
+                sad::sentinel_resolution_by_index[i];
+            qDebug() << "file name: -->" << data.file_name;
+            m_sentinel_data.append(data);
+        }
+    }
+    m_dynamic_checkboxes_widget = new DynamicCheckboxWidget(
+        availableBandNames, ui->verticalLayout_satellite_bands);
+    m_dynamic_checkboxes_widget->setInitialCheckBoxesToggled({1, 2, 3});
+
+    connect(m_dynamic_checkboxes_widget, SIGNAL(choosed_bands_changed()), this,
+            SLOT(change_bands()));
+
+    read_sentinel2_bands_data_60m(m_sentinel_data, m_root_path);
+    change_bands_and_show_image(m_sentinel_data);
+
+    ui->statusbar->showMessage("");
+    m_is_image_created = true;
+    m_scene_cross_square_item->setVisible(true);
+    ui->graphicsView_satellite_image->setIsSignal(true);
+    QHash<QString, sad::geoTransform> sentinel_geo;
+    if (filteredFiles.empty() == false) {
+        QFileInfo finfo(m_root_path + "/" + filteredFiles[0] + ".jp2");
+        QDir dir(finfo.absolutePath());
+        dir.cdUp();
+        const QString geo_file = dir.path() + "/MTD_TL.xml";
+        fi.setFile(geo_file);
+        auto xml_doc = fi.absoluteFilePath();
+        qDebug() << xml_doc << "--->" << fi.exists();
+        m_geo.utmZone = extractUTMZoneFromXML(xml_doc, m_geo);
+        sentinel_geo = extractGeoPositions(xml_doc);
+        m_geo.ulX = sentinel_geo["60"].ulX;
+        m_geo.ulY = sentinel_geo["60"].ulY;
+        m_geo.resX = 60;
+        m_geo.resY = -60;
+
+        QString date_time =
+            getDateTimeFromXML(xml_doc).toString("yyyy/MM/dd hh:mm:ss");
+
+        m_sentinel_metadata.image_attributes.date_acquired = date_time;
+        auto dt = QDateTime::fromString(
+            m_sentinel_metadata.image_attributes.date_acquired,
+            "yyyy/MM/dd hh:mm:ss");
+        if (isOffsetRequired(dt)) {
+            SENTINEL_BASELINE_OFFSET = -1000;
+        } else {
+            SENTINEL_BASELINE_OFFSET = 0;
+        }
+        m_label_date_time->setText(date_time);
+        // TODO CHECK AND WARN USER ABOUT WRONG VALUES AND ERRORS
+        double sunZenitAngle = satc::getSunZenitAngleForSentinel(xml_doc);
+        double sunAzimutAngle = satc::getSunAzimuthAngleForSentinel(xml_doc);
+        double meanZenitCaptureAngle =
+            satc::getAverageCaptureZenitAngle(xml_doc);
+        double meanAzimutCaptureAngle =
+            satc::getAverageCaptureAzimutAngle(xml_doc);
+        m_ac.setSunZenitAngle(sunZenitAngle);
+        m_ac.setSunAzimutAngle(sunAzimutAngle);
+        m_ac.setCaptureZenitAngle(meanZenitCaptureAngle);
+        m_ac.setCaptureAzimutAngle(meanAzimutCaptureAngle);
+        m_sentinel_metadata.sunZenithAngle = sunZenitAngle;
+        m_sentinel_metadata.sunAzimuthAngle = sunAzimutAngle;
+        m_sentinel_metadata.cosSunZenithAngle =
+            cos(M_PI / 180.0 * sunZenitAngle);
+        qDebug() << "sza" << sunZenitAngle << "saa" << sunAzimutAngle
+                 << "cosSun" << m_sentinel_metadata.cosSunZenithAngle;
+    }
+    auto x = m_sentinel_data[0].width / 2;
+    auto y = m_sentinel_data[0].height / 2;
+    samplePointOnSceneChangedEvent(QPointF(x, y));
+    centerSceneOnCrossSquare();
+    m_ac.setIsTOASentinelLoaded(true);
+    m_ac.setIsResolution60m(true);
+    isDataLoaded = true;
+}
+
 // подгрузка данных Sentinel c коррекцией sen2cor для сравнения
 void MainWindowSatelliteComparator::loadSentinelSen2Cor() {
     QString headerName = getPathToSentinelHeader(this, "Sen2Cor");
@@ -5489,6 +5806,196 @@ void MainWindowSatelliteComparator::loadSentinelSen2Cor() {
             date_time;
     }
     mask_for_sen2cor_data = loadSCLForSentinel(
+        m_sen2cor_data[0].width, m_sen2cor_data[0].height, root_path);
+    auto dt = QDateTime::fromString(
+        m_sentinel_metadata_for_sen2cor.image_attributes.date_acquired,
+        "yyyy/MM/dd hh:mm:ss");
+    if (isOffsetRequired(dt)) {
+        SENTINEL_BASELINE_Sen2Cor_OFFSET = -1000;
+    } else {
+        SENTINEL_BASELINE_Sen2Cor_OFFSET = 0;
+    }
+}
+
+void MainWindowSatelliteComparator::loadSentinelSen2Cor_60m() {
+    QString headerName = getPathToSentinelHeader(this, "Sen2Cor");
+
+    QFile file(headerName);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qWarning() << "Не удалось открыть файл Sentinel XML";
+        uts::showWarnigMessage("Файл не доступен для чтения",
+                               "Проверьте путь к файлу и права доступа");
+        return;
+    }
+    QDomDocument doc;
+    if (!doc.setContent(&file)) {
+        qWarning() << "Ошибка разбора XML";
+        file.close();
+        return;
+    }
+    file.close();
+    m_sentinel_metadata_for_sen2cor.solar_irradiance =
+        satc::extractSolarIrradianceForSentinel(headerName);
+    const QString satelliteType =
+        satc::extractSpacecraftName(headerName).toUpper();
+    qDebug() << "Satellite name: " << satelliteType;
+    sad::SATELLITE_TYPE satelite_type = sad::SENTINEL_2A;
+
+    if (satelliteType == satc::satellite_name_sentinel_2A) {
+        satelite_type = sad::SENTINEL_2A;
+    } else if (satelliteType == satc::satellite_name_sentinel_2B) {
+        satelite_type = sad::SENTINEL_2B;
+    } else if (satelliteType == satc::satellite_name_sentinel_2C) {
+        satelite_type = sad::SENTINEL_2C;
+    }
+
+    ProgressInformator progress_info(this, msg::kLoadSentinelWithAtmCorrection);
+
+    QFileInfo fi(headerName);
+    const QString root_path = fi.path();
+    m_sentinel_metadata_for_sen2cor.root_path = fi.path();
+
+    QStringList imageFiles;
+    QDomNodeList imageNodes = doc.elementsByTagName("IMAGE_FILE");
+    for (int i = 0; i < imageNodes.count(); ++i) {
+        QDomNode node = imageNodes.at(i);
+        imageFiles << node.toElement().text();
+    }
+
+    QStringList filteredFiles;
+
+    for (const QString &file : qAsConst(imageFiles)) {
+        for (int i = 0; i < SENTINEL_BANDS_NUMBER; ++i) {
+            // if (i != 1 && i != 2 && i != 3) continue;
+            //  Ищем точное вхождение ключа как часть имени файла
+            if (file.contains("_" + sad::sentinel_bands_keys[i])) {
+                filteredFiles << file;
+                break;  // нашли — переходим к следующему файлу
+            }
+        }
+    }
+    qDebug() << "filtered files:" << filteredFiles;
+
+    QStringList finalFiles;
+    QMap<QString, QString> bestResolutionForBand;
+    const QStringList priorityOrder = {"R20m", "R10m", "R60m"};
+
+    // Для каждого band ищем путь с наивысшим приоритетом по разрешению
+    for (const QString &bandKey : sad::sentinel_bands_keys) {
+        for (const QString &resolution : priorityOrder) {
+            for (const QString &file : qAsConst(filteredFiles)) {
+                if (file.contains(resolution) &&
+                    file.contains("_" + bandKey + "_")) {
+                    bestResolutionForBand[bandKey] = file;
+                    break;  // нашли лучший — переходим к следующему band
+                }
+            }
+            if (bestResolutionForBand.contains(bandKey))
+                break;  // если уже найден — не ищем в меньших разрешениях
+        }
+    }
+
+    // Собираем финальный список
+    finalFiles = bestResolutionForBand.values();
+    qDebug() << "final files: " << finalFiles;
+
+    for (int i = 0; i < SENTINEL_BANDS_NUMBER; ++i) {
+        QString target = "_" + sad::sentinel_bands_keys[i] + "_";
+        QStringList list = finalFiles.filter(target);
+        if (list.size() == 1) {
+            m_sentinel_metadata_for_sen2cor.sentinel_missed_channels[i] = false;
+            m_sentinel_metadata_for_sen2cor.files[i] = list.at(0);
+        } else if (list.size() > 1) {
+            qDebug() << "DUBLICATED FILES IN FINAL FILES LIST...";
+        }
+        target = "";
+    }
+
+    QList<QString> availableBandNames;
+    QString gui_channels[SENTINEL_BANDS_NUMBER];
+    double central_waves[SENTINEL_BANDS_NUMBER];
+    if (satelite_type == sad::SENTINEL_2A) {
+        copyQStringArray(sad::sentinel_2A_gui_band_names, gui_channels,
+                         SENTINEL_BANDS_NUMBER);
+        std::copy(sad::sentinel_2A_central_wave_lengths,
+                  sad::sentinel_2A_central_wave_lengths + SENTINEL_BANDS_NUMBER,
+                  central_waves);
+    } else if (satelite_type == sad::SENTINEL_2B) {
+        copyQStringArray(sad::sentinel_2B_gui_band_names, gui_channels,
+                         SENTINEL_BANDS_NUMBER);
+        std::copy(sad::sentinel_2B_central_wave_lengths,
+                  sad::sentinel_2B_central_wave_lengths + SENTINEL_BANDS_NUMBER,
+                  central_waves);
+    } else if (satelite_type == sad::SENTINEL_2C) {
+        copyQStringArray(sad::sentinel_2C_gui_band_names, gui_channels,
+                         SENTINEL_BANDS_NUMBER);
+        std::copy(sad::sentinel_2C_central_wave_lengths,
+                  sad::sentinel_2C_central_wave_lengths + SENTINEL_BANDS_NUMBER,
+                  central_waves);
+    }
+
+    for (int i = 0; i < SENTINEL_BANDS_NUMBER; ++i) {
+        if (!m_sentinel_metadata_for_sen2cor.sentinel_missed_channels[i]) {
+            sad::BAND_DATA data;
+            // if (gui_channels[i].contains("WV")) continue;
+            availableBandNames << gui_channels[i];
+            data.gui_name = gui_channels[i];
+            data.solar_irradiance =
+                m_sentinel_metadata_for_sen2cor.solar_irradiance[i];
+            data.central_wave_length = central_waves[i];
+            data.file_name = m_sentinel_metadata_for_sen2cor.files[i];
+
+            bool isResolutionMissed = true;
+            for (const QString &resolution : priorityOrder) {
+                if (data.file_name.contains(resolution)) {
+                    data.resolution_in_pixel_meters = resolution;
+                    data.width =
+                        sad::sentinel_resolutions.value(resolution).first;
+                    data.height =
+                        sad::sentinel_resolutions.value(resolution).second;
+                    isResolutionMissed = false;
+                    qDebug() << "r, w, h: " << data.resolution_in_pixel_meters
+                             << data.width << data.height;
+                    break;
+                };
+            }
+            if (isResolutionMissed) {
+                // TODO EXCEPTION
+                // Мы обязательно должны знать разрешение
+                //  Выбросить исключение
+                qDebug() << "<--------------------- NO RESOLUTION EXCEPTION "
+                            "!!!------------------>";
+            }
+            m_sen2cor_data.append(data);
+        }
+    }
+
+    read_sentinel2_bands_data_60m(m_sen2cor_data, root_path);
+
+    QHash<QString, sad::geoTransform> sentinel_geo;
+    if (filteredFiles.empty() == false) {
+        QFileInfo finfo(root_path + "/" + filteredFiles[0] + ".jp2");
+        QDir dir(finfo.absolutePath());
+        dir.cdUp();
+        dir.cdUp();
+        const QString geo_file = dir.path() + "/MTD_TL.xml";
+        fi.setFile(geo_file);
+        auto xml_doc = fi.absoluteFilePath();
+        qDebug() << xml_doc << "--->" << fi.exists();
+        m_sen2cor_geo.utmZone = extractUTMZoneFromXML(xml_doc, m_sen2cor_geo);
+        sentinel_geo = extractGeoPositions(xml_doc);
+        m_sen2cor_geo.ulX = sentinel_geo["60"].ulX;
+        m_sen2cor_geo.ulY = sentinel_geo["60"].ulY;
+        m_sen2cor_geo.resX = 60;
+        m_sen2cor_geo.resY = -60;
+
+        QString date_time =
+            getDateTimeFromXML(xml_doc).toString("yyyy/MM/dd hh:mm:ss");
+
+        m_sentinel_metadata_for_sen2cor.image_attributes.date_acquired =
+            date_time;
+    }
+    mask_for_sen2cor_data = loadSCLForSentinel_60m(
         m_sen2cor_data[0].width, m_sen2cor_data[0].height, root_path);
     auto dt = QDateTime::fromString(
         m_sentinel_metadata_for_sen2cor.image_attributes.date_acquired,
@@ -5720,7 +6227,8 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
     json_root["total_pixels"] = static_cast<qint64>(total_pixels);
     QJsonArray json_variants_array;
 
-    // Матрица фильтрации: добавили Dark area pixels 6-й строкой и 5-м столбцом
+    // Матрица фильтрации: добавили Dark area pixels 6-й строкой и 5-м
+    // столбцом
     bool variants[6][5] = {
         {true, true, true, true, true},  // General (включает все 5 классов)
         {true, false, false, false, false},  // Vegetated
@@ -5862,11 +6370,13 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
         json_variant["processed_pixels"] = static_cast<qint64>(general_counter);
 
         logAndAppend(
-            "\n================================================================"
+            "\n============================================================"
+            "===="
             "======================");
         logAndAppend("  VARIANT SUMMARY: " + processing_variant.toUpper());
         logAndAppend(
-            "=================================================================="
+            "=============================================================="
+            "===="
             "====================");
         logAndAppend(QString("  Execution Time : %1 ms (%2 sec)")
                          .arg(total_elapsed_ms)
@@ -5875,7 +6385,8 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
                          .arg(general_counter)
                          .arg(total_pixels));
         logAndAppend(
-            "------------------------------------------------------------------"
+            "--------------------------------------------------------------"
+            "----"
             "--------------------");
         logAndAppend("  Pixel Distribution Breakdown:");
 
@@ -5945,9 +6456,11 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
 
         if (general_counter == 0) {
             logAndAppend(
-                "  Warning: No pixels were processed for metrics calculation.");
+                "  Warning: No pixels were processed for metrics "
+                "calculation.");
             logAndAppend(
-                "=============================================================="
+                "=========================================================="
+                "===="
                 "========================\n");
             json_variant["channels"] = QJsonArray();
             json_variants_array.append(json_variant);
@@ -5955,7 +6468,8 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
         }
 
         logAndAppend(
-            "------------------------------------------------------------------"
+            "--------------------------------------------------------------"
+            "----"
             "--------------------");
         logAndAppend("  Accuracy Metrics per Channel:");
         logAndAppend(QString("%1 | %2 | %3 | %4 | %5 | %6 | %7")
@@ -5967,7 +6481,8 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
                          .arg("R2 Score", -11)
                          .arg("Bias", -10));
         logAndAppend(
-            "-----------+------------+-------------+------------+-------------+"
+            "-----------+------------+-------------+------------+----------"
+            "---+"
             "-------------+----------");
 
         const double prefix = 1.0 / general_counter;
@@ -6017,7 +6532,8 @@ void MainWindowSatelliteComparator::calculateSen2CorCATIaccuracy() {
         json_variants_array.append(json_variant);
 
         logAndAppend(
-            "=================================================================="
+            "=============================================================="
+            "===="
             "====================\n");
     }  // Конец цикла по var
 
@@ -6067,8 +6583,8 @@ void MainWindowSatelliteComparator::basePixelAnalyzer() {
 
         double denominator = n * sumX2 - sumX * sumX;
 
-        // Если знаменатель 0 (что математически невозможно для X от 0 до 9, но
-        // для безопасности оставим)
+        // Если знаменатель 0 (что математически невозможно для X от 0 до 9,
+        // но для безопасности оставим)
         if (qFuzzyIsNull(denominator))
             return std::numeric_limits<double>::max();
 
@@ -6112,8 +6628,8 @@ void MainWindowSatelliteComparator::basePixelAnalyzer() {
                 minSseError = currentError;
                 bestX = x;
                 bestY = y;
-                // Сохраняем вектор (может потребоваться явное приведение типов
-                // в зависимости от getSentinelSpeyaValues)
+                // Сохраняем вектор (может потребоваться явное приведение
+                // типов в зависимости от getSentinelSpeyaValues)
                 bestSpeya.resize(10);
                 std::copy_n(speya.begin(), 10, bestSpeya.begin());
             }
@@ -6817,9 +7333,10 @@ void MainWindowSatelliteComparator::export_roi_indexes_dynamics(
     }
 
     if (acceptedPixelCount == 0) {
-        showError(tr(
-            "В выбранной ROI нет пикселей, пригодных на всех датах.\n"
-            "Проверяются облака, тени, NoData и корректность обоих индексов."));
+        showError(
+            tr("В выбранной ROI нет пикселей, пригодных на всех датах.\n"
+               "Проверяются облака, тени, NoData и корректность обоих "
+               "индексов."));
         return;
     }
 
@@ -7516,8 +8033,8 @@ void MainWindowSatelliteComparator::openTiffAsLayer() {
             }
         }
     } else {
-        qWarning()
-            << "Целевой пиксель dunaPixel находится за пределами изображения!";
+        qWarning() << "Целевой пиксель dunaPixel находится за пределами "
+                      "изображения!";
     }
 
     // 5. Закрываем датасет
@@ -7574,7 +8091,8 @@ bool MainWindowSatelliteComparator::savePolygonsToShapefile(
         return false;
     }
 
-    // Настраиваем трансформацию (если целевой EPSG отличается от UTM снимка)
+    // Настраиваем трансформацию (если целевой EPSG отличается от UTM
+    // снимка)
     OGRCoordinateTransformation *poCT = nullptr;
     if (!srcSRS.IsSame(&dstSRS)) {
         poCT = OGRCreateCoordinateTransformation(&srcSRS, &dstSRS);
@@ -7650,8 +8168,8 @@ bool MainWindowSatelliteComparator::savePolygonsToShapefile(
 
         ogrPoly.addRing(&ring);
 
-        // Перепроецируем полигон из UTM снимка в целевой epsgCode (например,
-        // 4326)
+        // Перепроецируем полигон из UTM снимка в целевой epsgCode
+        // (например, 4326)
         if (poCT && ogrPoly.transform(poCT) != OGRERR_NONE) {
             qCritical() << "Ошибка перепроецирования объекта:" << objName
                         << "Причина:" << CPLGetLastErrorMsg();
@@ -7786,7 +8304,8 @@ QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile(
     // Регистрируем драйверы OGR (для GDAL 1.x)
     OGRRegisterAll();
 
-    // 2. Собираем массив GeoTransform из полей m_geo и считаем обратную матрицу
+    // 2. Собираем массив GeoTransform из полей m_geo и считаем обратную
+    // матрицу
     double geoTransform[6] = {m_geo.ulX, m_geo.resX,    m_geo.rotateX,
                               m_geo.ulY, m_geo.rotateY, m_geo.resY};
 
@@ -7818,8 +8337,8 @@ QVector<ShapePolygon> MainWindowSatelliteComparator::loadShapeFile(
         return resultPolygons;
     }
 
-    // 5. Настраиваем перепроецирование (если CRS в Shapefile отличается от UTM
-    // снимка)
+    // 5. Настраиваем перепроецирование (если CRS в Shapefile отличается от
+    // UTM снимка)
     OGRSpatialReference *shpSRS = poLayer->GetSpatialRef();
     OGRCoordinateTransformation *poCT = nullptr;
 

@@ -37,6 +37,7 @@ public:
 
     bool getIsTOASentinelLoaded() const;
     bool getIsBasePixelChoosedAndProcessed() const;
+    void setIsResolution60m(bool value);
 
 private slots:
     void on_pushButton_calculateBlack_clicked();
@@ -47,6 +48,7 @@ private:
     Ui::AtmCorrectionMainWindow* ui;
     bool isTOASentinelLoaded = false;
     bool isBasePixelProcessed = false;
+    bool isResolution60m = false;
     BandsWidget* bands_widget;
     QCustomPlot_pro* atm_params_plot;
     QVector<double> m_central_waves;
@@ -72,6 +74,7 @@ signals:
                       const QVector<double>& dark_pixels);
     void responseForCreatingImage();
     void responseForLoadingSen2CorData();
+    void responseForLoadingSen2CorData_60m();
     void responseForSavingCATItoGeoTiff(QPrivateSignal);
     void calculateStatisticSen2Cor_CATI();
     void findBasePixels();
